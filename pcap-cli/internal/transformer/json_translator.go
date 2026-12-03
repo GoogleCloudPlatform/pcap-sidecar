@@ -30,6 +30,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Jeffail/gabs/v2"
@@ -48,8 +49,12 @@ import (
 type (
 	JSONPcapTranslator struct {
 		*pcapTranslator
-		fm                        *flowMutex
-		traceToHttpRequestMap     *haxmap.Map[string, *httpRequest]
+		fm                    *flowMutex
+		traceToHttpRequestMap *haxmap.Map[string, *httpRequest]
+		// `tracedRequests` holds the keys of `traceToHttpRequestMap` in insertion order to bound its size;
+		// `tracedRequestsMu` serializes all insertions into `traceToHttpRequestMap`.
+		tracedRequestsMu          sync.Mutex
+		tracedRequests            *evictingQueue[string]
 		flowToStreamToSequenceMap FTSTSM
 	}
 )
@@ -71,6 +76,17 @@ const (
 	// ICMPv6 error messages carry 4 bytes ( unused or MTU ) before the invoking packet;
 	// see: https://datatracker.ietf.org/doc/html/rfc4443#section-3
 	icmpv6ErrorMessagePrefixSize = 4
+
+	// HTTP/1.1 requests are tracked to enrich their responses, and are keyed on client controlled trace IDs
+	// ( `traceparent` / `X-Cloud-Trace-Context` headers ); so, the memory used to track them must be bounded:
+	//   - when `maxTrackedHTTP11Requests` is reached, the oldest tracked request is evicted to track the new one;
+	//     each tracked request uses less than 1 KiB, so tracked requests use less than 16 MiB.
+	//   - well-formed trace IDs are 32 hex characters long; larger trace IDs are not tracked.
+	//   - larger HTTP methods and URLs are truncated.
+	maxTrackedHTTP11Requests          = 16384
+	maxTrackedTraceIDSize             = 64
+	maxTrackedHTTP11RequestMethodSize = 32
+	maxTrackedHTTP11RequestURLSize    = 512
 )
 
 func init() {
@@ -92,7 +108,10 @@ func (t *JSONPcapTranslator) done(ctx context.Context) {
 	})
 	t.fm.MutexMap.Clear()
 	t.flowToStreamToSequenceMap.Clear()
+	t.tracedRequestsMu.Lock()
 	t.traceToHttpRequestMap.Clear()
+	t.tracedRequests.clear()
+	t.tracedRequestsMu.Unlock()
 }
 
 // return pointer to `struct` `gabs.Container`
@@ -1770,13 +1789,35 @@ func (t *JSONPcapTranslator) recordHTTP11Request(
 	ts *traceAndSpan,
 	method, host, url *string,
 ) {
-	fullURL := stringFormatter.Format("{0}{1}", *host, *url)
+	// well-formed trace IDs are 32 hex characters long, do not waste memory tracking larger ones.
+	if len(*ts.traceID) > maxTrackedTraceIDSize {
+		return
+	}
+
+	// only keep bounded copies of the required data:
+	//   - references to the packet, or to the parsed HTTP request, would prevent them from being garbage collected.
+	traceID := strings.Clone(*ts.traceID)
+	timestamp := (*packet).Metadata().Timestamp
+	_method := truncateString(*method, maxTrackedHTTP11RequestMethodSize)
+	// `stringFormatter.Format` does not replace adjacent placeholders: `{0}{1}` yields `<host>{1}`
+	fullURL := truncateString(*host+*url, maxTrackedHTTP11RequestURLSize)
 	_httpRequest := &httpRequest{
-		timestamp: &(*packet).Metadata().Timestamp,
-		method:    method,
+		timestamp: &timestamp,
+		method:    &_method,
 		url:       &fullURL,
 	}
-	t.traceToHttpRequestMap.Set(*ts.traceID, _httpRequest)
+
+	t.tracedRequestsMu.Lock()
+	defer t.tracedRequestsMu.Unlock()
+
+	if _, tracked := t.traceToHttpRequestMap.Get(traceID); !tracked {
+		// entries are only removed by `untrackConnection` on `FIN`/`RST` or after flows are idle for `carrierDeadline`;
+		// so, in order to bound memory, the oldest tracked request is evicted to make room for the new one.
+		if evictedTraceID, evicted := t.tracedRequests.push(traceID); evicted {
+			t.traceToHttpRequestMap.Del(evictedTraceID)
+		}
+	}
+	t.traceToHttpRequestMap.Set(traceID, _httpRequest)
 }
 
 func (t *JSONPcapTranslator) linkHTTP11ResponseToRequest(
@@ -1885,6 +1926,7 @@ func newJSONPcapTranslator(
 		pcapTranslator:            translator,
 		fm:                        flowMutex,
 		traceToHttpRequestMap:     traceToHttpRequestMap,
+		tracedRequests:            newEvictingQueue[string](maxTrackedHTTP11Requests),
 		flowToStreamToSequenceMap: flowToStreamToSequenceMap,
 	}
 }
