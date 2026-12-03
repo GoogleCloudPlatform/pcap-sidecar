@@ -14,10 +14,10 @@
 
 steps:
 # Create the license CSV file to copy into the images
-- name: golang:1.25.8-bookworm
+- name: golang:1.27.4-bookworm
   script: |
     #!/usr/bin/env bash
-    go install github.com/google/go-licenses@latest
+    go install github.com/google/go-licenses@v1.6.0
     ./licensing/create_license_csv
 - name: 'gcr.io/cloud-builders/docker'
   id: "build_sidecar_image_gen1"

@@ -1,6 +1,6 @@
 module github.com/GoogleCloudPlatform/pcap-sidecar/pcap-fsnotify
 
-go 1.25.8
+go 1.27.4
 
 require (
 	cloud.google.com/go/storage v1.60.0
