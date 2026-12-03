@@ -20,6 +20,9 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -339,4 +342,195 @@ func TestTranslateUndecodableICMPv4Layer(t *testing.T) {
 
 	assert.False(t, json.Exists("ICMP"))
 	assert.Contains(t, json.Path("message").Data(), "| ICMPv4 |")
+}
+
+func newTestPacketAt(timestamp time.Time) gopacket.Packet {
+	packet := gopacket.NewPacket(nil, layers.LayerTypeEthernet, gopacket.Default)
+	packet.Metadata().Timestamp = timestamp
+	return packet
+}
+
+func recordTestHTTP11Request(translator *JSONPcapTranslator, traceID, method, host, url string, timestamp time.Time) {
+	packet := newTestPacketAt(timestamp)
+	spanID := "0000000000000001"
+	streamID := http11StreamID
+	ts := &traceAndSpan{traceID: &traceID, spanID: &spanID, streamID: &streamID}
+	translator.recordHTTP11Request(&packet, nil /* flowID */, nil /* sequence */, ts, &method, &host, &url)
+}
+
+func isTestHTTP11RequestTracked(translator *JSONPcapTranslator, traceID string) bool {
+	_, tracked := translator.traceToHttpRequestMap.Get(traceID)
+	return tracked
+}
+
+func newTestTraceID(i int) string {
+	return fmt.Sprintf("%032x", i)
+}
+
+// newTestJSONTranslatorWithCapacity returns a translator that tracks at most `capacity` HTTP/1.1 requests:
+// eviction works the same for any capacity, so this avoids having to track `maxTrackedHTTP11Requests` requests.
+func newTestJSONTranslatorWithCapacity(t *testing.T, capacity int) *JSONPcapTranslator {
+	t.Helper()
+	translator := newTestJSONTranslator(t)
+	translator.tracedRequests = newEvictingQueue[string](capacity)
+	return translator
+}
+
+// TestRecordHTTP11RequestIsBounded verifies that the number of tracked HTTP/1.1 requests is bounded,
+// and that the oldest tracked requests are evicted first.
+func TestRecordHTTP11RequestIsBounded(t *testing.T) {
+	t.Parallel()
+
+	translator := newTestJSONTranslator(t)
+	const numEvicted = 100
+
+	for i := 0; i < maxTrackedHTTP11Requests+numEvicted; i++ {
+		recordTestHTTP11Request(translator, newTestTraceID(i), "GET", "example.com", "/"+strconv.Itoa(i), time.Unix(int64(i), 0))
+	}
+
+	assert.Equal(t, uintptr(maxTrackedHTTP11Requests), translator.traceToHttpRequestMap.Len())
+	assert.Equal(t, maxTrackedHTTP11Requests, translator.tracedRequests.Len())
+	for i := 0; i < maxTrackedHTTP11Requests+numEvicted; i++ {
+		assert.Equal(t, i >= numEvicted, isTestHTTP11RequestTracked(translator, newTestTraceID(i)),
+			"only the newest requests must be tracked: %d", i)
+	}
+
+	translator.done(context.Background())
+	assert.Zero(t, translator.traceToHttpRequestMap.Len())
+	assert.Zero(t, translator.tracedRequests.Len())
+}
+
+// TestRecordHTTP11RequestWithRepeatedAndUntrackedTraceIDs verifies that re-tracking a request does not
+// consume capacity, and that requests untracked by `untrackConnection` do not break the bound.
+func TestRecordHTTP11RequestWithRepeatedAndUntrackedTraceIDs(t *testing.T) {
+	t.Parallel()
+
+	const capacity = 256
+	translator := newTestJSONTranslatorWithCapacity(t, capacity)
+
+	for i := 0; i < 10; i++ {
+		recordTestHTTP11Request(translator, "repeated", "GET", "example.com", "/"+strconv.Itoa(i), time.Unix(int64(i), 0))
+	}
+	assert.Equal(t, uintptr(1), translator.traceToHttpRequestMap.Len())
+	assert.Equal(t, 1, translator.tracedRequests.Len())
+	request, tracked := translator.traceToHttpRequestMap.Get("repeated")
+	require.True(t, tracked)
+	assert.Equal(t, "example.com/9", *request.url, "the most recent request must be tracked")
+
+	for i := 0; i < 3*capacity; i++ {
+		traceID := newTestTraceID(i)
+		recordTestHTTP11Request(translator, traceID, "GET", "example.com", "/", time.Unix(int64(i), 0))
+		if i%2 == 0 {
+			// this is what `untrackConnection` does on `FIN`/`RST`
+			translator.traceToHttpRequestMap.Del(traceID)
+		}
+		require.LessOrEqual(t, translator.traceToHttpRequestMap.Len(), uintptr(capacity))
+	}
+	assert.True(t, isTestHTTP11RequestTracked(translator, newTestTraceID(3*capacity-1)))
+}
+
+// TestRecordHTTP11RequestBoundsEntriesSize verifies that client controlled values are bounded, and that
+// tracked requests do not hold references to the packet nor to the parsed HTTP request.
+func TestRecordHTTP11RequestBoundsEntriesSize(t *testing.T) {
+	t.Parallel()
+
+	translator := newTestJSONTranslator(t)
+
+	oversizedTraceID := strings.Repeat("a", maxTrackedTraceIDSize+1)
+	recordTestHTTP11Request(translator, oversizedTraceID, "GET", "example.com", "/", time.Now())
+	assert.False(t, isTestHTTP11RequestTracked(translator, oversizedTraceID))
+	assert.Zero(t, translator.traceToHttpRequestMap.Len())
+	assert.Zero(t, translator.tracedRequests.Len())
+
+	traceID := strings.Repeat("b", maxTrackedTraceIDSize)
+	timestamp := time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)
+	recordTestHTTP11Request(translator, traceID, strings.Repeat("M", 1024), "example.com", "/"+strings.Repeat("u", 64*1024), timestamp)
+
+	request, tracked := translator.traceToHttpRequestMap.Get(traceID)
+	require.True(t, tracked)
+	assert.Len(t, *request.method, maxTrackedHTTP11RequestMethodSize)
+	assert.Len(t, *request.url, maxTrackedHTTP11RequestURLSize)
+	assert.True(t, strings.HasPrefix(*request.url, "example.com/uuu"))
+	assert.True(t, strings.HasSuffix(*request.url, ellipsis))
+	assert.Equal(t, timestamp, *request.timestamp)
+}
+
+// TestLinkHTTP11ResponseToTrackedRequest verifies that HTTP/1.1 responses are still linked to their requests.
+func TestLinkHTTP11ResponseToTrackedRequest(t *testing.T) {
+	t.Parallel()
+
+	translator := newTestJSONTranslator(t)
+	traceID := "4bf92f3577b34da6a3ce929d0e0e4736"
+	requestTimestamp := time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)
+	recordTestHTTP11Request(translator, traceID, "POST", "example.com", "/api", requestTimestamp)
+
+	response := gabs.New()
+	responsePacket := newTestPacketAt(requestTimestamp.Add(1500 * time.Millisecond))
+	err := translator.linkHTTP11ResponseToRequest(&responsePacket, nil /* flowID */, response, &traceAndSpan{traceID: &traceID})
+
+	require.NoError(t, err)
+	assert.Equal(t, "POST", response.Path("request.method").Data())
+	assert.Equal(t, "example.com/api", response.Path("request.url").Data())
+	assert.Equal(t, int64(1500), response.Path("request.latency").Data())
+}
+
+// TestRecordHTTP11RequestConcurrently verifies that the bound holds when requests are tracked concurrently.
+func TestRecordHTTP11RequestConcurrently(t *testing.T) {
+	t.Parallel()
+
+	const capacity = 256
+	translator := newTestJSONTranslatorWithCapacity(t, capacity)
+	var wg sync.WaitGroup
+
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 2000; i++ {
+				recordTestHTTP11Request(translator, fmt.Sprintf("%08x%024x", g, i), "GET", "example.com", "/", time.Now())
+				if i%3 == 0 {
+					recordTestHTTP11Request(translator, "shared", "GET", "example.com", "/", time.Now())
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	assert.Equal(t, uintptr(capacity), translator.traceToHttpRequestMap.Len())
+	assert.Equal(t, capacity, translator.tracedRequests.Len())
+}
+
+func newTestHTTP11RequestPacket(t *testing.T, sequence uint32, request string) gopacket.Packet {
+	t.Helper()
+	tcp := &layers.TCP{SrcPort: 40000, DstPort: 8080, Seq: sequence, Ack: 1, PSH: true, ACK: true, Window: 65535}
+	return newTestPacket(t,
+		newTestEthernetLayer(layers.EthernetTypeIPv4),
+		newTestIPv4Layer(layers.IPProtocolTCP),
+		tcp,
+		gopacket.Payload(request))
+}
+
+// TestPipelinedHTTP11RequestsWithUniqueTraceIDs verifies that a single connection carrying many HTTP/1.1
+// requests, each one with a unique `traceparent`, does not grow the tracked requests without bound.
+func TestPipelinedHTTP11RequestsWithUniqueTraceIDs(t *testing.T) {
+	t.Parallel()
+
+	const capacity = 256
+	translator := newTestJSONTranslatorWithCapacity(t, capacity)
+	sequence := uint32(1)
+
+	for i := 0; i < capacity+100; i++ {
+		traceID := newTestTraceID(i)
+		request := "GET /" + strconv.Itoa(i) + " HTTP/1.1\r\nHost: example.com\r\nTraceparent: 00-" + traceID + "-0000000000000001-01\r\n\r\n"
+
+		json := translateTestPacket(t, translator, newTestHTTP11RequestPacket(t, sequence, request))
+		sequence += uint32(len(request))
+
+		require.Equal(t, "request", json.Path("HTTP.kind").Data(), "not translated as an HTTP request: %s", json.String())
+		require.True(t, strings.HasSuffix(json.S("logging.googleapis.com/trace").Data().(string), "/traces/"+traceID))
+	}
+
+	assert.Equal(t, uintptr(capacity), translator.traceToHttpRequestMap.Len())
+	assert.True(t, isTestHTTP11RequestTracked(translator, newTestTraceID(capacity+99)))
+	assert.False(t, isTestHTTP11RequestTracked(translator, newTestTraceID(0)))
 }

@@ -16,9 +16,60 @@ package transformer
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/gopacket/layers"
 )
+
+const ellipsis = "..."
+
+// evictingQueue is a fixed capacity FIFO queue:
+//   - adding an element to a full queue evicts its oldest element.
+//   - it is not safe for concurrent use.
+type evictingQueue[T any] struct {
+	elements []T
+	head     int // index of the oldest element
+	size     int
+}
+
+func newEvictingQueue[T any](capacity int) *evictingQueue[T] {
+	return &evictingQueue[T]{elements: make([]T, max(capacity, 1))}
+}
+
+// push adds `element` to the queue; if the queue is full, its oldest element is evicted and returned.
+func (q *evictingQueue[T]) push(element T) (evicted T, ok bool) {
+	capacity := len(q.elements)
+	if q.size < capacity {
+		q.elements[(q.head+q.size)%capacity] = element
+		q.size++
+		return evicted, false
+	}
+	evicted = q.elements[q.head]
+	q.elements[q.head] = element
+	q.head = (q.head + 1) % capacity
+	return evicted, true
+}
+
+func (q *evictingQueue[T]) Len() int {
+	return q.size
+}
+
+func (q *evictingQueue[T]) clear() {
+	clear(q.elements)
+	q.head, q.size = 0, 0
+}
+
+// truncateString returns a copy of `s` that is at most `maxSize` bytes long; truncated copies end with `...`.
+// The returned string never shares memory with `s`, so it does not keep alive the ( possibly larger ) memory backing `s`.
+func truncateString(s string, maxSize int) string {
+	if len(s) <= maxSize {
+		return strings.Clone(s)
+	}
+	if maxSize <= len(ellipsis) {
+		return strings.Clone(s[:max(maxSize, 0)])
+	}
+	return s[:maxSize-len(ellipsis)] + ellipsis
+}
 
 func parseTCPflags(tcp *layers.TCP) uint8 {
 	var setFlags uint8 = 0b00000000
