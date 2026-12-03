@@ -330,20 +330,40 @@ func (t *PcapTransformer) produceTranslation(
 	ctx context.Context,
 	task *pcapTranslatorWorker,
 ) error {
-	translation := task.Run(ctx)
+	translation, _ := task.Run(ctx).(*fmt.Stringer)
 	if translation == nil {
+		// the packet was not translated ( i/e: filtered out, or translation failed ):
+		//   - `Apply` committed to write this translation, so the commitment must be rolled back.
+		rollbackTranslation(ctx, t)
 		return nil
 	}
-	return t.publishTranslation(ctx, translation.(*fmt.Stringer))
+	return t.publishTranslation(ctx, translation)
 }
 
 func (t *PcapTransformer) produceTranslations(ctx context.Context) {
 	for translation := range t.och {
 		// translations are made available in the enqueued order
 		// consume translations and push them into translations consumers
-		if err := t.publishTranslation(ctx, translation.Value.(*fmt.Stringer)); err != nil {
-			rollbackTranslation(ctx, t)
+		t.produceOrderedTranslation(ctx, translation.Value)
+	}
+}
+
+func (t *PcapTransformer) produceOrderedTranslation(ctx context.Context, value interface{}) {
+	// this runs in the only goroutine that consumes ordered translations, and nothing up its stack recovers:
+	//   - a panic must neither crash the whole process, nor stop ordered translations from being consumed.
+	//   - commitments are not rolled back here as it is unknown how many writers got the translation.
+	defer func() {
+		if r := recover(); r != nil {
+			transformerLogger.Printf("%s produceTranslations | panic: %v\n%s\n",
+				*t.loggerPrefix, r, string(debug.Stack()))
 		}
+	}()
+
+	// `value` is `nil` if the packet was not translated ( i/e: filtered out, or translation failed ):
+	//   - in such case `publishTranslation` fails, and the commitment made by `Apply` is rolled back.
+	translation, _ := value.(*fmt.Stringer)
+	if err := t.publishTranslation(ctx, translation); err != nil {
+		rollbackTranslation(ctx, t)
 	}
 }
 
@@ -431,9 +451,14 @@ func (t *PcapTransformer) WaitDone(ctx context.Context, timeout *time.Duration) 
 		if !timer.Stop() {
 			<-timer.C
 		}
-		transformerLogger.Printf("%s STOPPED | tp: %d/%d | wp: %d/%d | pending:%d | latency: %v\n",
-			*t.loggerPrefix, t.translatorPool.Running(), t.translatorPool.Waiting(),
-			t.writerPool.Running(), t.writerPool.Waiting(), t.counter.Load(), time.Since(ts))
+		// worker pools are not available when order is enforced
+		if !t.preserveOrder && !t.connTracking {
+			transformerLogger.Printf("%s STOPPED | tp: %d/%d | wp: %d/%d | pending:%d | latency: %v\n",
+				*t.loggerPrefix, t.translatorPool.Running(), t.translatorPool.Waiting(),
+				t.writerPool.Running(), t.writerPool.Waiting(), t.counter.Load(), time.Since(ts))
+		} else {
+			transformerLogger.Printf("%s STOPPED | pending:%d | latency: %v\n", *t.loggerPrefix, t.counter.Load(), time.Since(ts))
+		}
 	}
 
 	for i, writeQueue := range t.writeQueues {
