@@ -14,7 +14,7 @@
 
 package transformer
 
-// evictingQueue is a fixed capacity FIFO queue of strings:
+// evictingQueue is a fixed capacity FIFO queue of non-empty strings:
 //   - adding an element to a full queue evicts its oldest element.
 //   - it is not safe for concurrent use.
 type evictingQueue struct {
@@ -28,17 +28,21 @@ func newEvictingQueue(capacity uint) *evictingQueue {
 }
 
 // push adds `element` to the queue; if the queue is full, its oldest element is evicted and returned.
-func (q *evictingQueue) push(element string) (evicted string, ok bool) {
+// Empty elements are ignored, so an empty result always means that nothing was evicted.
+func (q *evictingQueue) push(element string) (evicted string) {
+	if element == "" {
+		return ""
+	}
 	capacity := uint(len(q.elements))
 	if q.size < capacity {
 		q.elements[(q.head+q.size)%capacity] = element
 		q.size++
-		return "", false
+		return ""
 	}
 	evicted = q.elements[q.head]
 	q.elements[q.head] = element
 	q.head = (q.head + 1) % capacity
-	return evicted, true
+	return evicted
 }
 
 func (q *evictingQueue) Len() uint {

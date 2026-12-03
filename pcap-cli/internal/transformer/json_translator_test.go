@@ -436,6 +436,11 @@ func TestRecordHTTP11RequestBoundsEntriesSize(t *testing.T) {
 
 	translator := newTestJSONTranslator(t)
 
+	recordTestHTTP11Request(translator, "", "GET", "example.com", "/", time.Now())
+	assert.False(t, isTestHTTP11RequestTracked(translator, ""))
+	assert.Zero(t, translator.traceToHttpRequestMap.Len())
+	assert.Zero(t, translator.tracedRequests.Len())
+
 	oversizedTraceID := strings.Repeat("a", maxTrackedTraceIDSize+1)
 	recordTestHTTP11Request(translator, oversizedTraceID, "GET", "example.com", "/", time.Now())
 	assert.False(t, isTestHTTP11RequestTracked(translator, oversizedTraceID))
