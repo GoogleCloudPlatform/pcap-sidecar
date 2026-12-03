@@ -51,8 +51,11 @@ type (
 		*pcapTranslator
 		fm                    *flowMutex
 		traceToHttpRequestMap *haxmap.Map[string, *httpRequest]
-		// `tracedRequests` holds the keys of `traceToHttpRequestMap` in insertion order to bound its size;
-		// `tracedRequestsMu` serializes all insertions into `traceToHttpRequestMap`.
+		// `traceToHttpRequestMap`: written once per traced request, read by its responses.
+		// `tracedRequests` bounds it; FIFO by insertion, as entries are only needed until their response.
+		// Evicting an entry only means its response is not enriched with the request's method, URL, and latency.
+		// Hold `tracedRequestsMu` to insert: a key missing from `tracedRequests` would never be evicted.
+		// Deletes ( `untrackConnection` ) need no lock: they only leave stale keys in `tracedRequests`.
 		tracedRequestsMu          sync.Mutex
 		tracedRequests            *evictingQueue[string]
 		flowToStreamToSequenceMap FTSTSM
