@@ -14,26 +14,26 @@
 
 package transformer
 
-// evictingQueue is a fixed capacity FIFO queue:
+// evictingQueue is a fixed capacity FIFO queue of strings:
 //   - adding an element to a full queue evicts its oldest element.
 //   - it is not safe for concurrent use.
-type evictingQueue[T any] struct {
-	elements []T
-	head     int // index of the oldest element
-	size     int
+type evictingQueue struct {
+	elements []string
+	head     uint // index of the oldest element
+	size     uint
 }
 
-func newEvictingQueue[T any](capacity int) *evictingQueue[T] {
-	return &evictingQueue[T]{elements: make([]T, max(capacity, 1))}
+func newEvictingQueue(capacity uint) *evictingQueue {
+	return &evictingQueue{elements: make([]string, max(capacity, 1))}
 }
 
 // push adds `element` to the queue; if the queue is full, its oldest element is evicted and returned.
-func (q *evictingQueue[T]) push(element T) (evicted T, ok bool) {
-	capacity := len(q.elements)
+func (q *evictingQueue) push(element string) (evicted string, ok bool) {
+	capacity := uint(len(q.elements))
 	if q.size < capacity {
 		q.elements[(q.head+q.size)%capacity] = element
 		q.size++
-		return evicted, false
+		return "", false
 	}
 	evicted = q.elements[q.head]
 	q.elements[q.head] = element
@@ -41,11 +41,11 @@ func (q *evictingQueue[T]) push(element T) (evicted T, ok bool) {
 	return evicted, true
 }
 
-func (q *evictingQueue[T]) Len() int {
+func (q *evictingQueue) Len() uint {
 	return q.size
 }
 
-func (q *evictingQueue[T]) clear() {
+func (q *evictingQueue) clear() {
 	clear(q.elements)
 	q.head, q.size = 0, 0
 }
