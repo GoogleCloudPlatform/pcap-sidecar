@@ -1,0 +1,51 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package transformer
+
+// evictingQueue is a fixed capacity FIFO queue:
+//   - adding an element to a full queue evicts its oldest element.
+//   - it is not safe for concurrent use.
+type evictingQueue[T any] struct {
+	elements []T
+	head     int // index of the oldest element
+	size     int
+}
+
+func newEvictingQueue[T any](capacity int) *evictingQueue[T] {
+	return &evictingQueue[T]{elements: make([]T, max(capacity, 1))}
+}
+
+// push adds `element` to the queue; if the queue is full, its oldest element is evicted and returned.
+func (q *evictingQueue[T]) push(element T) (evicted T, ok bool) {
+	capacity := len(q.elements)
+	if q.size < capacity {
+		q.elements[(q.head+q.size)%capacity] = element
+		q.size++
+		return evicted, false
+	}
+	evicted = q.elements[q.head]
+	q.elements[q.head] = element
+	q.head = (q.head + 1) % capacity
+	return evicted, true
+}
+
+func (q *evictingQueue[T]) Len() int {
+	return q.size
+}
+
+func (q *evictingQueue[T]) clear() {
+	clear(q.elements)
+	q.head, q.size = 0, 0
+}
