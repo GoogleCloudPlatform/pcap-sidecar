@@ -63,6 +63,14 @@ const (
 	jsonTranslationSummaryICMP      = jsonTranslationSummary + " | ICMPv{icmpVersion} | {L3Src} > {L3Dst} | {icmpMessage}"
 	jsonTranslationSummaryUDP       = jsonTranslationSummary + " | {L4Proto} | {L3Src}:{L4Src} > {L3Dst}:{L4Dst}"
 	jsonTranslationSummaryTCP       = jsonTranslationSummaryUDP + " | [{tcpFlags}] | len/seq/ack:{tcpLen}/{tcpSeq}/{tcpAck}"
+
+	// size of an IPv4 header without options; see: https://datatracker.ietf.org/doc/html/rfc791#section-3.1
+	ipv4MinHeaderSize = 20
+	// size of the IPv6 fixed header; see: https://datatracker.ietf.org/doc/html/rfc8200#section-3
+	ipv6HeaderSize = 40
+	// ICMPv6 error messages carry 4 bytes ( unused or MTU ) before the invoking packet;
+	// see: https://datatracker.ietf.org/doc/html/rfc4443#section-3
+	icmpv6ErrorMessagePrefixSize = 4
 )
 
 func init() {
@@ -385,6 +393,17 @@ func (t *JSONPcapTranslator) translateICMPv4Layer(ctx context.Context, icmp4 *la
 		ICMP4.Set(icmp4.Id, "id")
 		ICMP4.Set(icmp4.Seq, "seq")
 	case layers.ICMPv4TypeTimeExceeded, layers.ICMPv4TypeDestinationUnreachable, layers.ICMPv4TypeRedirect:
+		// IP addresses are represented as bigendian []byte slices in Go
+		var ipBytes [4]byte
+
+		// the gateway address is carried by the 8 bytes ICMP header ( not by the original IPv4 header ),
+		// so it is reported even if the original IPv4 header is truncated.
+		if icmp4.TypeCode.Type() == layers.ICMPv4TypeRedirect && len(icmp4.LayerContents()) >= 8 {
+			// see: https://github.com/google/gopacket/blob/master/layers/icmp4.go#L230
+			copy(ipBytes[:], icmp4.LayerContents()[4:8])
+			ICMP4.Set(netip.AddrFrom4(ipBytes).String(), "tgt")
+		}
+
 		IPv4, _ := ICMP4.Object("IPv4")
 
 		// original IPv4 header starts from offset 8
@@ -393,13 +412,17 @@ func (t *JSONPcapTranslator) translateICMPv4Layer(ctx context.Context, icmp4 *la
 		//   - https://en.wikipedia.org/wiki/Internet_Control_Message_Protocol#Destination_unreachable
 		ipHeader := icmp4.LayerPayload()
 
+		// the original IPv4 header is untrusted input that may be truncated ( for example, by the snapshot length ):
+		//   - its size must be verified before reading fields at fixed offsets; otherwise, report the available bytes.
+		if len(ipHeader) < ipv4MinHeaderSize {
+			IPv4.Set(len(ipHeader), "truncated")
+			return json
+		}
+
 		IPv4.Set(binary.BigEndian.Uint16(ipHeader[4:6]), "id")
 		IPv4.Set(uint8(ipHeader[8]), "ttl")
 		IPv4.Set(uint8(ipHeader[9]), "proto")
 		IPv4.Set(binary.BigEndian.Uint16(ipHeader[10:12]), "xsum")
-
-		// IP addresses are represented as bigendian []byte slices in Go
-		var ipBytes [4]byte
 
 		copy(ipBytes[:], ipHeader[12:16])
 		srcIP := netip.AddrFrom4(ipBytes)
@@ -408,12 +431,6 @@ func (t *JSONPcapTranslator) translateICMPv4Layer(ctx context.Context, icmp4 *la
 		copy(ipBytes[:], ipHeader[16:20])
 		dstIP := netip.AddrFrom4(ipBytes)
 		IPv4.Set(dstIP.String(), "dst")
-
-		if icmp4.TypeCode.Type() == layers.ICMPv4TypeRedirect {
-			// see: https://github.com/google/gopacket/blob/master/layers/icmp4.go#L230
-			copy(ipBytes[:], icmp4.LayerContents()[4:8])
-			ICMP4.Set(netip.AddrFrom4(ipBytes).String(), "tgt")
-		}
 	}
 
 	return json
@@ -490,7 +507,17 @@ func (t *JSONPcapTranslator) translateICMPv6L3HeaderLayer(
 
 	IPv6, _ := ICMP6.Object("IPv6")
 
-	ipHeader := icmp6.LayerPayload()[4:]
+	// ICMPv6 error messages carry 4 bytes ( unused or MTU ) followed by as much of the invoking packet as possible:
+	//   - see: https://datatracker.ietf.org/doc/html/rfc4443#section-3.1
+	// the invoking packet is untrusted input that may be truncated ( for example, by the snapshot length ):
+	//   - its size must be verified before reading fields at fixed offsets; otherwise, report the available bytes.
+	payload := icmp6.LayerPayload()
+	if len(payload) < icmpv6ErrorMessagePrefixSize+ipv6HeaderSize {
+		IPv6.Set(max(len(payload)-icmpv6ErrorMessagePrefixSize, 0), "truncated")
+		return _json
+	}
+
+	ipHeader := payload[icmpv6ErrorMessagePrefixSize:]
 
 	// IPv6 header 1st 32 bits ( 4 bytes )
 	ipHeaderBytes0to3 := binary.BigEndian.Uint32(ipHeader[:4])
@@ -1105,7 +1132,9 @@ func (t *JSONPcapTranslator) finalize(
 			} else {
 				data["icmpVersion"] = 4
 			}
-			data["icmpMessage"] = json.S("ICMP", "msg").Data().(string)
+			// `ICMP.msg` is not available if the ICMP layer could not be decoded or translated
+			icmpMessage, _ := json.S("ICMP", "msg").Data().(string)
+			data["icmpMessage"] = icmpMessage
 
 			operation.Set(stringFormatter.Format(jsonTranslationFlowTemplate, id, t.iface.Name, "icmp", flowIDstr), "id")
 			json.Set(stringFormatter.FormatComplex(jsonTranslationSummaryICMP, data), "message")
