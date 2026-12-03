@@ -42,4 +42,17 @@ Update the `GO_VERSION` in these environment configuration files:
 
 *   `env/cloud_run_gen1.env`
 *   `env/cloud_run_gen2.env`
+*   `gcsfuse/.env`
 *   `tcpdumpw/.env`
+
+Also update the `golang` image used by the first step of `cloudbuild.yaml`.
+
+## Step 3: Pinned Build Tools
+
+Build tools and 3rd party sources are pinned so that builds do not break when they change upstream.
+Check that these versions support the new Go version, and update them if needed:
+
+*   `SUPERVISORD_VERSION` in `supervisord/Dockerfile`
+*   `mvdan.cc/gofumpt` in `config/Dockerfile`, `pcap-cli/Dockerfile`, `pcap-fsnotify/Dockerfile`, and `tcpdumpw/Dockerfile`
+*   `golang.org/x/tools/cmd/stringer` in `pcap-cli/Dockerfile`
+*   `github.com/google/go-licenses` in `cloudbuild.yaml`

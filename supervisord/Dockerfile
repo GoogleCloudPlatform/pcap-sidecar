@@ -13,14 +13,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ARG GOLANG_VERSION='1.25.8'
+ARG GOLANG_VERSION='1.27.4'
 
 FROM curlimages/curl AS provider
 
+# build a release: `master` may require a newer Go version than `GOLANG_VERSION`
+ARG SUPERVISORD_VERSION='0.7.6'
+
 WORKDIR /app
 
-RUN curl -s -L -o supervisord.zip https://github.com/ochinchina/supervisord/archive/refs/heads/master.zip \
-    && unzip supervisord.zip -d ./tmp && mv ./tmp/*-master/* . && rm -rvf ./supervisord.zip ./tmp
+RUN curl -s -f -L -o supervisord.zip https://github.com/ochinchina/supervisord/archive/refs/tags/v${SUPERVISORD_VERSION}.zip \
+    && unzip supervisord.zip -d ./tmp && mv ./tmp/supervisord-${SUPERVISORD_VERSION}/* . && rm -rvf ./supervisord.zip ./tmp
 
 FROM --platform=linux/amd64 golang:${GOLANG_VERSION}-bookworm AS builder
 

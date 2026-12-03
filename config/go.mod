@@ -1,6 +1,6 @@
 module github.com/GoogleCloudPlatform/pcap-sidecar/config
 
-go 1.25.8
+go 1.27.4
 
 require (
 	github.com/google/go-jsonnet v0.21.0

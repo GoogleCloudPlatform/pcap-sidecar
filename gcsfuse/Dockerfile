@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ARG GOLANG_VERSION='1.25.8'
+ARG GOLANG_VERSION='1.27.4'
 
 FROM golang:${GOLANG_VERSION}-alpine AS builder
 

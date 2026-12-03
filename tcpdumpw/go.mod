@@ -1,10 +1,9 @@
 module github.com/GoogleCloudPlatform/pcap-sidecar/tcpdumpw
 
-go 1.25.8
-
-require github.com/GoogleCloudPlatform/pcap-sidecar/pcap-cli v0.0.0
+go 1.27.4
 
 require (
+	github.com/GoogleCloudPlatform/pcap-sidecar/pcap-cli v0.0.0
 	github.com/alphadose/haxmap v1.4.1
 	github.com/deckarep/golang-set/v2 v2.8.0
 	github.com/go-co-op/gocron/v2 v2.19.1

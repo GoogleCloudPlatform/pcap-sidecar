@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ARG GOLANG_VERSION='1.25.8'
+ARG GOLANG_VERSION='1.27.4'
 ARG LIBPCAP_VERSION='1.10.5'
 ARG TCPDUMP_VERSION='4.99.5'
 
@@ -41,7 +41,7 @@ COPY ./tcpdumpw/pkg pkg
 ENV GOOS=linux
 ENV GOARCH=amd64
 
-RUN go install mvdan.cc/gofumpt@latest \
+RUN go install mvdan.cc/gofumpt@v0.12.0 \
   && gofumpt -l -w ./main.go \
   && go mod tidy -compat="${GOLANG_VERSION}" \
   && go mod download \

@@ -1,6 +1,6 @@
 module github.com/GoogleCloudPlatform/pcap-sidecar/pcap-cli
 
-go 1.25.8
+go 1.27.4
 
 retract v1.0.0-dev
 

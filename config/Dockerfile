@@ -13,11 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ARG GOLANG_VERSION='1.25.8'
+ARG GOLANG_VERSION='1.27.4'
 
 FROM --platform=linux/amd64 golang:${GOLANG_VERSION}-bookworm AS builder
 
-ARG GOLANG_VERSION='1.25.8'
+ARG GOLANG_VERSION='1.27.4'
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG BIN_NAME=pcapcfg
@@ -30,7 +30,7 @@ COPY ./config/main.go main.go
 COPY ./config/pkg/ pkg/
 COPY ./config/internal/ internal/
 
-RUN go install mvdan.cc/gofumpt@latest
+RUN go install mvdan.cc/gofumpt@v0.12.0
 
 ENV CGO_ENABLED=0
 ENV GOOS=linux
