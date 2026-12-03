@@ -369,10 +369,10 @@ func newTestTraceID(i int) string {
 
 // newTestJSONTranslatorWithCapacity returns a translator that tracks at most `capacity` HTTP/1.1 requests:
 // eviction works the same for any capacity, so this avoids having to track `maxTrackedHTTP11Requests` requests.
-func newTestJSONTranslatorWithCapacity(t *testing.T, capacity int) *JSONPcapTranslator {
+func newTestJSONTranslatorWithCapacity(t *testing.T, capacity uint) *JSONPcapTranslator {
 	t.Helper()
 	translator := newTestJSONTranslator(t)
-	translator.tracedRequests = newEvictingQueue[string](capacity)
+	translator.tracedRequests = newEvictingQueue(capacity)
 	return translator
 }
 
@@ -389,7 +389,7 @@ func TestRecordHTTP11RequestIsBounded(t *testing.T) {
 	}
 
 	assert.Equal(t, uintptr(maxTrackedHTTP11Requests), translator.traceToHttpRequestMap.Len())
-	assert.Equal(t, maxTrackedHTTP11Requests, translator.tracedRequests.Len())
+	assert.Equal(t, uint(maxTrackedHTTP11Requests), translator.tracedRequests.Len())
 	for i := 0; i < maxTrackedHTTP11Requests+numEvicted; i++ {
 		assert.Equal(t, i >= numEvicted, isTestHTTP11RequestTracked(translator, newTestTraceID(i)),
 			"only the newest requests must be tracked: %d", i)
@@ -412,7 +412,7 @@ func TestRecordHTTP11RequestWithRepeatedAndUntrackedTraceIDs(t *testing.T) {
 		recordTestHTTP11Request(translator, "repeated", "GET", "example.com", "/"+strconv.Itoa(i), time.Unix(int64(i), 0))
 	}
 	assert.Equal(t, uintptr(1), translator.traceToHttpRequestMap.Len())
-	assert.Equal(t, 1, translator.tracedRequests.Len())
+	assert.Equal(t, uint(1), translator.tracedRequests.Len())
 	request, tracked := translator.traceToHttpRequestMap.Get("repeated")
 	require.True(t, tracked)
 	assert.Equal(t, "example.com/9", *request.url, "the most recent request must be tracked")
@@ -497,7 +497,7 @@ func TestRecordHTTP11RequestConcurrently(t *testing.T) {
 	wg.Wait()
 
 	assert.Equal(t, uintptr(capacity), translator.traceToHttpRequestMap.Len())
-	assert.Equal(t, capacity, translator.tracedRequests.Len())
+	assert.Equal(t, uint(capacity), translator.tracedRequests.Len())
 }
 
 func newTestHTTP11RequestPacket(t *testing.T, sequence uint32, request string) gopacket.Packet {

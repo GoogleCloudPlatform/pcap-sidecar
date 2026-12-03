@@ -57,7 +57,7 @@ type (
 		// Hold `tracedRequestsMu` to insert: a key missing from `tracedRequests` would never be evicted.
 		// Deletes ( `untrackConnection` ) need no lock: they only leave stale keys in `tracedRequests`.
 		tracedRequestsMu          sync.Mutex
-		tracedRequests            *evictingQueue[string]
+		tracedRequests            *evictingQueue
 		flowToStreamToSequenceMap FTSTSM
 	}
 )
@@ -1929,7 +1929,7 @@ func newJSONPcapTranslator(
 		pcapTranslator:            translator,
 		fm:                        flowMutex,
 		traceToHttpRequestMap:     traceToHttpRequestMap,
-		tracedRequests:            newEvictingQueue[string](maxTrackedHTTP11Requests),
+		tracedRequests:            newEvictingQueue(maxTrackedHTTP11Requests),
 		flowToStreamToSequenceMap: flowToStreamToSequenceMap,
 	}
 }

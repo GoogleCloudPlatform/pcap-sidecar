@@ -24,14 +24,14 @@ import (
 func TestEvictingQueue(t *testing.T) {
 	t.Parallel()
 
-	q := newEvictingQueue[string](3)
+	q := newEvictingQueue(3)
 
 	for _, element := range []string{"a", "b", "c"} {
 		evicted, ok := q.push(element)
 		assert.False(t, ok, "no element should be evicted while the queue is not full")
 		assert.Empty(t, evicted)
 	}
-	assert.Equal(t, 3, q.Len())
+	assert.Equal(t, uint(3), q.Len())
 
 	// pushing into a full queue evicts elements in insertion order
 	for _, tt := range []struct{ push, evicted string }{
@@ -43,29 +43,29 @@ func TestEvictingQueue(t *testing.T) {
 		evicted, ok := q.push(tt.push)
 		assert.True(t, ok, "pushing into a full queue must evict an element")
 		assert.Equal(t, tt.evicted, evicted)
-		assert.Equal(t, 3, q.Len())
+		assert.Equal(t, uint(3), q.Len())
 	}
 
 	q.clear()
-	assert.Equal(t, 0, q.Len())
+	assert.Equal(t, uint(0), q.Len())
 	evicted, ok := q.push("e")
 	assert.False(t, ok, "no element should be evicted after clearing the queue")
 	assert.Empty(t, evicted)
-	assert.Equal(t, 1, q.Len())
+	assert.Equal(t, uint(1), q.Len())
 }
 
 // TestEvictingQueueMinimumCapacity verifies that a queue always holds at least 1 element.
 func TestEvictingQueueMinimumCapacity(t *testing.T) {
 	t.Parallel()
 
-	for _, capacity := range []int{-1, 0, 1} {
-		q := newEvictingQueue[int](capacity)
+	for _, capacity := range []uint{0, 1} {
+		q := newEvictingQueue(capacity)
 
-		_, ok := q.push(1)
+		_, ok := q.push("a")
 		assert.False(t, ok)
-		evicted, ok := q.push(2)
+		evicted, ok := q.push("b")
 		assert.True(t, ok)
-		assert.Equal(t, 1, evicted)
-		assert.Equal(t, 1, q.Len())
+		assert.Equal(t, "a", evicted)
+		assert.Equal(t, uint(1), q.Len())
 	}
 }
