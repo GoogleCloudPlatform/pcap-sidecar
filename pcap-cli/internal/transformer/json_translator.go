@@ -1792,8 +1792,8 @@ func (t *JSONPcapTranslator) recordHTTP11Request(
 	ts *traceAndSpan,
 	method, host, url *string,
 ) {
-	// well-formed trace IDs are 32 hex characters long, do not waste memory tracking larger ones.
-	if len(*ts.traceID) > maxTrackedTraceIDSize {
+	// empty trace IDs cannot be tracked; well-formed ones are 32 hex characters long, do not waste memory tracking larger ones.
+	if len(*ts.traceID) == 0 || len(*ts.traceID) > maxTrackedTraceIDSize {
 		return
 	}
 
@@ -1816,7 +1816,7 @@ func (t *JSONPcapTranslator) recordHTTP11Request(
 	if _, tracked := t.traceToHttpRequestMap.Get(traceID); !tracked {
 		// entries are only removed by `untrackConnection` on `FIN`/`RST` or after flows are idle for `carrierDeadline`;
 		// so, in order to bound memory, the oldest tracked request is evicted to make room for the new one.
-		if evictedTraceID, evicted := t.tracedRequests.push(traceID); evicted {
+		if evictedTraceID := t.tracedRequests.push(traceID); evictedTraceID != "" {
 			t.traceToHttpRequestMap.Del(evictedTraceID)
 		}
 	}

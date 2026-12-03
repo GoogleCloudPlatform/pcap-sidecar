@@ -27,9 +27,7 @@ func TestEvictingQueue(t *testing.T) {
 	q := newEvictingQueue(3)
 
 	for _, element := range []string{"a", "b", "c"} {
-		evicted, ok := q.push(element)
-		assert.False(t, ok, "no element should be evicted while the queue is not full")
-		assert.Empty(t, evicted)
+		assert.Empty(t, q.push(element), "no element should be evicted while the queue is not full")
 	}
 	assert.Equal(t, uint(3), q.Len())
 
@@ -40,17 +38,13 @@ func TestEvictingQueue(t *testing.T) {
 		{push: "f", evicted: "c"},
 		{push: "g", evicted: "d"},
 	} {
-		evicted, ok := q.push(tt.push)
-		assert.True(t, ok, "pushing into a full queue must evict an element")
-		assert.Equal(t, tt.evicted, evicted)
+		assert.Equal(t, tt.evicted, q.push(tt.push))
 		assert.Equal(t, uint(3), q.Len())
 	}
 
 	q.clear()
 	assert.Equal(t, uint(0), q.Len())
-	evicted, ok := q.push("e")
-	assert.False(t, ok, "no element should be evicted after clearing the queue")
-	assert.Empty(t, evicted)
+	assert.Empty(t, q.push("e"), "no element should be evicted after clearing the queue")
 	assert.Equal(t, uint(1), q.Len())
 }
 
@@ -61,11 +55,23 @@ func TestEvictingQueueMinimumCapacity(t *testing.T) {
 	for _, capacity := range []uint{0, 1} {
 		q := newEvictingQueue(capacity)
 
-		_, ok := q.push("a")
-		assert.False(t, ok)
-		evicted, ok := q.push("b")
-		assert.True(t, ok)
-		assert.Equal(t, "a", evicted)
+		assert.Empty(t, q.push("a"))
+		assert.Equal(t, "a", q.push("b"))
 		assert.Equal(t, uint(1), q.Len())
 	}
+}
+
+// TestEvictingQueueIgnoresEmptyElements verifies that empty elements are neither stored nor evict other elements.
+func TestEvictingQueueIgnoresEmptyElements(t *testing.T) {
+	t.Parallel()
+
+	q := newEvictingQueue(1)
+
+	assert.Empty(t, q.push(""))
+	assert.Equal(t, uint(0), q.Len())
+
+	assert.Empty(t, q.push("a"))
+	assert.Empty(t, q.push(""), "an empty element must not evict other elements")
+	assert.Equal(t, uint(1), q.Len())
+	assert.Equal(t, "a", q.push("b"))
 }
