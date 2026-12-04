@@ -14,8 +14,8 @@
 # limitations under the License.
 
 ARG GOLANG_VERSION='1.27.4'
-ARG LIBPCAP_VERSION='1.10.5'
-ARG TCPDUMP_VERSION='4.99.5'
+ARG LIBPCAP_VERSION='1.10.7'
+ARG TCPDUMP_VERSION='4.99.7'
 
 FROM --platform=linux/amd64 pcap-golang:libpcap-v${LIBPCAP_VERSION}_tcpdump-v${TCPDUMP_VERSION} AS builder
 

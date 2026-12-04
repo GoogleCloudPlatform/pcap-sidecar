@@ -4,7 +4,7 @@ This directory contains the source code to clone, build and patch specific versi
 
 Patching GCSFuse is required to make it compatible with **Cloud Run gen1**; see [GCSFuse issue #2753](https://github.com/GoogleCloudPlatform/gcsfuse/issues/2753).
 
-> TL;DR: in **Cloud Run gen1**, an extra –and invalid– [`FlushFile`](https://github.com/GoogleCloudPlatform/gcsfuse/blob/v2.7.0/internal/fs/fs.go#L2542)
+> TL;DR: in **Cloud Run gen1**, an extra –and invalid– [`FlushFile`](https://github.com/GoogleCloudPlatform/gcsfuse/blob/v2.11.9/internal/fs/fs.go#L2662)
 > operation will be issued after listing directories which will cause **GCSFuse** to panic and crash.
 
 This patch file(s) prevent GCSFuse from `panic`ing and crashing at Cloud Run gen1 runtime.
@@ -27,6 +27,6 @@ This patch file(s) prevent GCSFuse from `panic`ing and crashing at Cloud Run gen
 
 ## Patched Files by GCSFuse version
 
-### v2.7.0
+### v2.11.9
 
-- [interlan/fs/fs.go](https://github.com/GoogleCloudPlatform/gcsfuse/blob/v2.7.0/internal/fs/fs.go)
+- [interlan/fs/fs.go](https://github.com/GoogleCloudPlatform/gcsfuse/blob/v2.11.9/internal/fs/fs.go)

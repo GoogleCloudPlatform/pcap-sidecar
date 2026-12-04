@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ARG LIBPCAP_VERSION='1.10.5'
-ARG TCPDUMP_VERSION='4.99.5'
+ARG LIBPCAP_VERSION='1.10.7'
+ARG TCPDUMP_VERSION='4.99.7'
 
 FROM --platform=linux/amd64 pcap-sidecar:libpcap-v${LIBPCAP_VERSION}_tcpdump-v${TCPDUMP_VERSION}
 
