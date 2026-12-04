@@ -17,8 +17,8 @@
 FROM --platform=linux/amd64 debian:bookworm-slim AS libpcap
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG LIBPCAP_VERSION='1.10.5'
-ARG LIBPCAP_URL='https://www.tcpdump.org/release/libpcap-1.10.5.tar.xz'
+ARG LIBPCAP_VERSION='1.10.7'
+ARG LIBPCAP_URL='https://www.tcpdump.org/release/libpcap-1.10.7.tar.xz'
 
 WORKDIR /app
 
@@ -42,8 +42,8 @@ RUN cd /app/libpcap \
 FROM --platform=linux/amd64 debian:bookworm-slim AS tcpdump
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG TCPDUMP_VERSION='4.99.5'
-ARG TCPDUMP_URL='https://www.tcpdump.org/release/tcpdump-4.99.5.tar.xz'
+ARG TCPDUMP_VERSION='4.99.7'
+ARG TCPDUMP_URL='https://www.tcpdump.org/release/tcpdump-4.99.7.tar.xz'
 ARG TCPDUMP_BIN_DIR='bin'
 
 WORKDIR /app

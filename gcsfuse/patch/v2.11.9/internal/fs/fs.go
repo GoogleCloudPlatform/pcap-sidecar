@@ -1,16 +1,16 @@
---- fs.go	2025-01-08 23:54:23.593793132 +0000
-+++ fs_cloud_run_gen1.go	2025-01-08 23:53:20.664160603 +0000
-@@ -1303,7 +1303,8 @@
+--- fs.go
++++ fs_cloud_run_gen1.go
+@@ -1358,7 +1358,8 @@
  	tmp := fs.inodes[id]
  	in, ok := tmp.(*inode.FileInode)
  	if !ok {
 -		panic(fmt.Sprintf("inode %d is %T, wanted *inode.FileInode", id, tmp))
-+		// panic(fmt.Sprintf("inode %d is %T, wanted *inode.SymlinkInode", id, tmp))
++		// panic(fmt.Sprintf("inode %d is %T, wanted *inode.FileInode", id, tmp))
 +		return nil
  	}
  
  	return
-@@ -1318,7 +1319,8 @@
+@@ -1373,7 +1374,8 @@
  	tmp := fs.inodes[id]
  	in, ok := tmp.(*inode.SymlinkInode)
  	if !ok {
@@ -20,7 +20,7 @@
  	}
  
  	return
-@@ -2542,6 +2544,10 @@
+@@ -2662,6 +2664,10 @@
  	in := fs.fileInodeOrDie(op.Inode)
  	fs.mu.Unlock()
  
