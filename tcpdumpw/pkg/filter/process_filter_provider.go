@@ -469,6 +469,12 @@ func newProcessFilterProvider(
 ) PcapFilterProvider {
 	interval := time.Duration(refreshSecs) * time.Second
 	client := xmlrpcclient.NewXMLRPCClient(*serverURL, debug)
+	if user := os.Getenv("PCAP_SUPERVISOR_USER"); user != "" {
+		client.SetUser(user)
+	}
+	if pass := os.Getenv("PCAP_SUPERVISOR_PASSWORD"); pass != "" {
+		client.SetPassword(pass)
+	}
 
 	provider := &ProcessFilterProvider{
 		initialize:    sync.Once{},
