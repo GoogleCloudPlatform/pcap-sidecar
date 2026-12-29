@@ -56,6 +56,11 @@ export PCAP_JSONDUMP_LOG=${PCAP_JSON_LOG:-true}
 
 echo "PCAP_DEBUG=${PCAP_DEBUG:-false}" >> ${ENV_FILE}
 echo "PCAP_SUPERVISOR_PORT=${PCAP_SUPERVISOR_PORT:-23456}" >> ${ENV_FILE}
+export PCAP_SUPERVISOR_USER="${PCAP_SUPERVISOR_USER:-pcap}"
+export PCAP_SUPERVISOR_PASSWORD="${PCAP_SUPERVISOR_PASSWORD:-$(head -c 24 /dev/urandom | base64 | tr -d '/+=')}"
+echo "PCAP_SUPERVISOR_USER=${PCAP_SUPERVISOR_USER}" >> ${ENV_FILE}
+echo "PCAP_SUPERVISOR_PASSWORD=${PCAP_SUPERVISOR_PASSWORD}" >> ${ENV_FILE}
+chmod 0600 ${ENV_FILE}
 echo "PCAP_COMPAT=${PCAP_COMPAT:-false}" >> ${ENV_FILE}
 echo "PCAP_EXEC_ENV=${PCAP_EXEC_ENV}" >> ${ENV_FILE}
 echo "PROJECT_ID=${GOOGLE_CLOUD_PROJECT}" >> ${ENV_FILE}
@@ -132,7 +137,7 @@ fi
 if [[ "${PCAP_DEBUG}" == true ]]; then
   export PCAP_SUPERVISOR_OUTPUT='/dev/stdout'
   tcpdump --version
-  cat -n ${ENV_FILE}
+  cat -n ${ENV_FILE} | sed 's/PCAP_SUPERVISOR_PASSWORD=.*/PCAP_SUPERVISOR_PASSWORD=<redacted>/'
 else
   export PCAP_SUPERVISOR_OUTPUT='/dev/null'
 fi
